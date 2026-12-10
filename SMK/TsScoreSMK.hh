@@ -14,17 +14,9 @@ public:
     G4int CombineSubScorers() override;
 
 private:
-    enum Result { Survival, BiologicalDose, RBE };
-
-    G4double ReadCoefficient(const G4String& name);
     const std::vector<G4double>& GetMomentMap(const G4String& name);
-    G4double Evaluate(G4double dose, G4double zd, G4double zdStar, G4double zn) const;
 
-    G4double fAlpha0;
-    G4double fBeta0;
-    G4double fAlphaRef = 0.;
-    G4double fBetaRef = 0.;
-    Result fResult = Survival;
+    G4String fSubScorerQuantity;
 };
 
 #endif

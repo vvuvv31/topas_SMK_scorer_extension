@@ -1,6 +1,6 @@
 # OpenTOPAS SMK / OSMK scorers
 
-- [`SMK/`](SMK/) 实现 Inaniwa 与 Kanematsu (2018) 的 SMK 体素计分，输出细胞存活分数、参考辐射等效剂量或 RBE。 [论文 DOI](https://doi.org/10.1088/1361-6560/aabede)
+- [`SMK/`](SMK/) 输出 Inaniwa 与 Kanematsu (2018) SMK 模型所需的每个 spot 的逐体素剂量及三个剂量加权分子。 [论文 DOI](https://doi.org/10.1088/1361-6560/aabede)
 - [`OSMK/`](OSMK/) 提供 Inaniwa 等 (2021) 的 OSMK 所需的三个剂量加权分子 `Ad`、`AdStar`、`AnStar`。氧分压修正和存活率计算在 OSMK 后处理中应用。 [论文 DOI](https://doi.org/10.1088/1361-6560/ac29cc)
 
 ## 编译进 OpenTOPAS
@@ -35,30 +35,57 @@ cd /path/to/simulation
 
 pyMKM 的 stochastic 格式包含 `Fragment H`、`Fragment C` 等段标题，每行依次为 **能量（MeV/u）**、**域比能 (z_{d,D})**、**饱和修正域比能 (z^*_{d,D})** 和 **核比能 (z_{n,D})**。三个比能列以 Gy 为单位。还可读带显式原子序数的五列格式 `Z E zd zdStar zn`，以及各离子共用一张表的四列格式 `E zd zdStar zn`。每个能量表至少需要两个不同能量点。
 
-## SMK (2018)
+## SMK (2018) 的逐 spot 输出
 
-把下面的参数加入已有 TOPAS 模拟，将 `WaterPhantom` 改为实际计分组件。示例系数仅用于说明输入格式。正式计算使用与系数表配套的 `Alpha0`、`Beta0` 和参考辐射 LQ 参数。
+每个 spot 输出四张体素图。它们与 OSMK 模板使用同样的剂量归属、计分网格和输出语义。每个 `SMK` scorer 用 `Result` 选择一张图。
+
+| `Result` | 对应 OSMK 模板 | 每个体素的输出 |
+| --- | --- | --- |
+| `Dtotal` | `DoseToMedium` | 总吸收剂量，Gy |
+| `Ad` | `Ad` | 域比能的剂量加权分子，Gy² |
+| `AdStar` | `AdStar` | 饱和修正域比能的剂量加权分子，Gy² |
+| `AnStar` | `AnStar` | 核比能的剂量加权分子，Gy² |
+
+下面的配置假设一个 TOPAS run 对应一个 spot。将 `WaterPhantom` 和 `SMK_table.txt` 替换为实际组件和系数表。每个 run 单独写文件，多个 spot 不跨 run 累加。二进制工作流可把四项 `OutputType` 都设为 `"binary"`。
 
 ```text
-s:Sc/CellSurvival/Quantity = "SMK"
-s:Sc/CellSurvival/Component = "WaterPhantom"
-s:Sc/CellSurvival/SMKTableFile = "SMK_table.txt"
-s:Sc/CellSurvival/Result = "Survival"
-u:Sc/CellSurvival/Alpha0PerGy = 0.12
-u:Sc/CellSurvival/Beta0PerGy2 = 0.043
-s:Sc/CellSurvival/OutputType = "csv"
-s:Sc/CellSurvival/OutputFile = "cell_survival"
+s:Sc/SMK_Dtotal/Quantity = "SMK"
+s:Sc/SMK_Dtotal/Component = "WaterPhantom"
+s:Sc/SMK_Dtotal/Result = "Dtotal"
+s:Sc/SMK_Dtotal/OutputType = "csv"
+s:Sc/SMK_Dtotal/OutputFile = "SMK_Dtotal"
+b:Sc/SMK_Dtotal/OutputAfterRun = "True"
+b:Sc/SMK_Dtotal/OutputAfterRunShouldAccumulate = "False"
+
+s:Sc/SMK_Ad/Quantity = "SMK"
+s:Sc/SMK_Ad/Component = "WaterPhantom"
+s:Sc/SMK_Ad/Result = "Ad"
+s:Sc/SMK_Ad/SMKTableFile = "SMK_table.txt"
+s:Sc/SMK_Ad/OutputType = "csv"
+s:Sc/SMK_Ad/OutputFile = "SMK_Ad"
+b:Sc/SMK_Ad/OutputAfterRun = "True"
+b:Sc/SMK_Ad/OutputAfterRunShouldAccumulate = "False"
+
+s:Sc/SMK_AdStar/Quantity = "SMK"
+s:Sc/SMK_AdStar/Component = "WaterPhantom"
+s:Sc/SMK_AdStar/Result = "AdStar"
+s:Sc/SMK_AdStar/SMKTableFile = "SMK_table.txt"
+s:Sc/SMK_AdStar/OutputType = "csv"
+s:Sc/SMK_AdStar/OutputFile = "SMK_AdStar"
+b:Sc/SMK_AdStar/OutputAfterRun = "True"
+b:Sc/SMK_AdStar/OutputAfterRunShouldAccumulate = "False"
+
+s:Sc/SMK_AnStar/Quantity = "SMK"
+s:Sc/SMK_AnStar/Component = "WaterPhantom"
+s:Sc/SMK_AnStar/Result = "AnStar"
+s:Sc/SMK_AnStar/SMKTableFile = "SMK_table.txt"
+s:Sc/SMK_AnStar/OutputType = "csv"
+s:Sc/SMK_AnStar/OutputFile = "SMK_AnStar"
+b:Sc/SMK_AnStar/OutputAfterRun = "True"
+b:Sc/SMK_AnStar/OutputAfterRunShouldAccumulate = "False"
 ```
 
-`Result` 默认为 `Survival`，也可设为 `BiologicalDose`（Gy）或 `RBE`。后两者还需要 `u:Sc/CellSurvival/AlphaRefPerGy` 与 `u:Sc/CellSurvival/BetaRefPerGy2`，对应参考辐射的 LQ 系数。用独立 scorer 可同时输出多个结果。TOPAS 的 `Sum` 列写出每个体素的模型结果。SMK 是非线性模型，应先累计目标照射的物理剂量和分子，再求存活率。模拟剂量若需转换为实际交付剂量，给 SMK scorer 设置经过标定的 `OutputWeightingFactor`，使三个分子和剂量应用同一缩放。
-
-SMK 在每个体素用 `DoseToMedium` 的总剂量归一化三个分子，再计算：
-
-- $\alpha=\alpha_0+\beta_0\bar z^*_{d,D}$，$\beta=\beta_0\bar z^*_{d,D}/\bar z_{d,D}$。
-- $\gamma=\bar z_{n,D}[\tfrac12(\alpha+2\beta D)^2-\beta]$，$S=\exp(-\alpha D-\beta D^2)(1+\gamma D)$。
-- 参考等效剂量满足 αref Dref + βref Dref² = −ln S，RBE = Dref / D。
-
-零剂量体素输出存活率 1、等效剂量 0 和 RBE 0。若体素有剂量却缺少有效域比能，或公式在该输入下无有效结果，输出 NaN。
+优化时使用四个按体素 × spot 排列的影响矩阵。对给定的 spot 权重向量 `x`，分别计算 `Dtotal*x`、`Ad*x`、`AdStar*x`、`AnStar*x`。逐体素用后三项除以 `Dtotal*x` 得到剂量平均比能，随后在后处理中计算存活率、等效剂量或 RBE。如果各 spot 的模拟粒子数不同，构建矩阵时对每个 spot 的四项使用同样的归一化比例。
 
 ## OSMK (2021) 的剂量加权输入
 
@@ -98,7 +125,8 @@ s:Sc/OSMK_AnStar/OutputFile = "OSMK_AnStar"
 ## 验证
 
 - OpenTOPAS 4.2.3 和 Geant4 11.3.2 下，200 MeV/u 的质子、氦-4 和碳-12 分别穿过 0.1 mm 水层。电子产生阈值取 0.1、1、10 mm 时，三个分子除以总剂量所得的比能与本次测试表值的最大相对偏差为 0.0083%。
-- 使用独立公式从总剂量和三个 OSMK 分子重算 4.28 Gy 质子和 3.62 Gy 碳-12 测试点的 SMK 存活率、等效剂量和 RBE。与 scorer CSV 对比，最大相对差异小于 $5\times10^{-8}$。
+
+- 两个独立 spot 各输出四个量、每个量六个体素。CSV 数值和二进制数据均与同一 run 中对应的 OSMK scorer 完全一致。
 
 ## 许可
 
