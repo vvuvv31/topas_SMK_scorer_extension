@@ -1,18 +1,42 @@
-# OpenTOPAS SMK / OSMK scorers
+# TOPAS SMK Scorer Extension
 
-- [`SMK/`](SMK/) 输出 Inaniwa 与 Kanematsu (2018) SMK 模型所需的每个 spot 的逐体素剂量及三个剂量加权分子。 [论文 DOI](https://doi.org/10.1088/1361-6560/aabede)
-- [`OSMK/`](OSMK/) 提供 Inaniwa 等 (2021) 的 OSMK 所需的三个剂量加权分子 `Ad`、`AdStar`、`AnStar`。氧分压修正和存活率计算在 OSMK 后处理中应用。 [论文 DOI](https://doi.org/10.1088/1361-6560/ac29cc)
+An [OpenTOPAS](https://github.com/OpenTOPAS/OpenTOPAS) scorer extension for the **Stochastic Microdosimetric Kinetic (SMK)** model (Inaniwa & Kanematsu, 2018) and the **Oxygen-effect-incorporated SMK (OSMK)** model (Inaniwa et al., 2021).
 
-## 编译进 OpenTOPAS
+This extension provides three additive dose-weighted specific-energy numerator scorers:
 
-准备 OpenTOPAS 源码、该版本支持的 Geant4 和其他依赖，以及 CMake 和 Ninja。将扩展路径设为**仓库根目录**，让 OpenTOPAS 同时编译两个源码目录。SMK 使用 OSMK 目录中的公共计分器。
+| Scorer Quantity | Physical Quantity | Meaning | Output Value Units |
+| --- | --- | --- | --- |
+| `Ad` | $A_d = \sum \Delta D_i\,\bar{z}_{d,D,i}$ | Dose-weighted domain specific energy numerator | $\mathrm{Gy}^2$ (unitless in TOPAS output) |
+| `AdStar` | $A_d^* = \sum \Delta D_i\,\bar{z}_{d,D,i}^*$ | Dose-weighted saturation-corrected domain specific energy numerator | $\mathrm{Gy}^2$ (unitless in TOPAS output) |
+| `An` | $A_n = \sum \Delta D_i\,\bar{z}_{n,D,i}$ | Dose-weighted cell-nucleus specific energy numerator | $\mathrm{Gy}^2$ (unitless in TOPAS output) |
+
+Paired with OpenTOPAS's built-in `DoseToMedium` scorer ($D = \sum \Delta D_i$ in $\mathrm{Gy}$), these four voxel-wise maps are strictly linear and additive across spots, beams, and batches. Survival fraction, biological dose, RBE, and voxel-wise oxygen-effect corrections (OSMK 2021) are intentionally left to post-processing or treatment plan optimization.
+
+## Repository Layout
+
+```text
+include/
+  TsScoreSMKBase.hh   # Shared table lookup, delta-electron tracking, and accumulation logic
+  TsScoreAd.hh        # Scorer for Ad
+  TsScoreAdStar.hh    # Scorer for AdStar
+  TsScoreAn.hh        # Scorer for An
+src/
+  TsScoreSMKBase.cc
+  TsScoreAd.cc
+  TsScoreAdStar.cc
+  TsScoreAn.cc
+```
+
+## Building into OpenTOPAS
+
+Point `-DTOPAS_EXTENSIONS_DIR` to the repository root when configuring OpenTOPAS:
 
 ```bash
 git clone https://github.com/vvuvv31/topas_SMK_scorer_extension.git
 extension_dir="$PWD/topas_SMK_scorer_extension"
-topas_src="$HOME/topas/OpenTOPAS-4.2.3"
+topas_src="/path/to/OpenTOPAS"
 geant4_cmake="/path/to/geant4/lib/cmake/Geant4"
-build_dir="$HOME/topas/build-smk"
+build_dir="/path/to/build-smk"
 
 cmake -G Ninja -S "$topas_src" -B "$build_dir" \
   -DCMAKE_BUILD_TYPE=Release \
@@ -21,7 +45,7 @@ cmake -G Ninja -S "$topas_src" -B "$build_dir" \
 cmake --build "$build_dir" --parallel 4
 ```
 
-配置时应看到 CMake 识别 `Ad`、`AdStar`、`AnStar` 和 `SMK`。按本机 OpenTOPAS 和 Geant4 安装配置 Qt 等可选依赖。使用需要显式启用 Qt 的 OpenTOPAS 构建时，可在配置命令中加入 `-DTOPAS_USE_QT=ON`。有其他扩展时，可将多个扩展目录用分号分隔。 [OpenTOPAS 扩展编译文档](https://opentopas.readthedocs.io/en/main/extension-docs/intro.html)
+During CMake configuration, OpenTOPAS should register the three scorers `Ad`, `AdStar`, and `An`. Add optional flags such as `-DTOPAS_USE_QT=ON` according to your local OpenTOPAS/Geant4 installation, or separate multiple extension directories with semicolons. See the [OpenTOPAS extension documentation](https://opentopas.readthedocs.io/en/main/extension-docs/intro.html) for details.
 
 ```bash
 export TOPAS_G4_DATA_DIR="/path/to/Geant4/data"
@@ -29,105 +53,148 @@ cd /path/to/simulation
 "$build_dir/topas" run.txt
 ```
 
-## 用 pyMKM 生成 `SMK_table.txt`
+## Generating `SMK_table.txt` with pyMKM
 
-用 pyMKM 的 `MKTableParameters(use_stochastic_model=True, ...)` 生成所选细胞系和离子成分的表。设定与模型拟合一致的域半径、细胞核半径和饱和参数 `z0`。按需选择阻止本领数据和径迹模型。运行 `MKTable.compute(...)`，再用 `MKTable.write_txt(params=..., filename="SMK_table.txt", model="stochastic")` 导出。仓库使用 pyMKM 的导出格式，系数表由使用者生成。 [pyMKM 用法](https://github.com/BeppeMagro/pymkm) · [导出接口](https://beppemagro.github.io/pymkm/_modules/pymkm/mktable/core.html) · [Magro 等 (2025)](https://doi.org/10.3390/computation13110264)
+Microdosimetric lookup tables are not bundled in this repository and should be generated for your target cell line and stopping-power dataset using [pyMKM](https://github.com/BeppeMagro/pymkm) (Magro et al., 2025):
 
-pyMKM 的 stochastic 格式包含 `Fragment H`、`Fragment C` 等段标题，每行依次为 **能量（MeV/u）**、**域比能 (z_{d,D})**、**饱和修正域比能 (z^*_{d,D})** 和 **核比能 (z_{n,D})**。三个比能列以 Gy 为单位。还可读带显式原子序数的五列格式 `Z E zd zdStar zn`，以及各离子共用一张表的四列格式 `E zd zdStar zn`。每个能量表至少需要两个不同能量点。
+1. Configure `MKTableParameters(use_stochastic_model=True, ...)` with your model's `domain_radius`, `nucleus_radius`, and saturation parameter `z0` (plus track-structure and stopping-power settings).
+2. Run `MKTable.compute(...)`.
+3. Export with `MKTable.write_txt(params=..., filename="SMK_table.txt", model="stochastic")`.
 
-## SMK (2018) 的逐 spot 输出
-
-每个 spot 输出四张体素图。它们与 OSMK 模板使用同样的剂量归属、计分网格和输出语义。每个 `SMK` scorer 用 `Result` 选择一张图。
-
-| `Result` | 对应 OSMK 模板 | 每个体素的输出 |
-| --- | --- | --- |
-| `Dtotal` | `DoseToMedium` | 总吸收剂量，Gy |
-| `Ad` | `Ad` | 域比能的剂量加权分子，Gy² |
-| `AdStar` | `AdStar` | 饱和修正域比能的剂量加权分子，Gy² |
-| `AnStar` | `AnStar` | 核比能的剂量加权分子，Gy² |
-
-下面的配置假设一个 TOPAS run 对应一个 spot。将 `WaterPhantom` 和 `SMK_table.txt` 替换为实际组件和系数表。每个 run 单独写文件，多个 spot 不跨 run 累加。二进制工作流可把四项 `OutputType` 都设为 `"binary"`。
+The exported `pyMKM` stochastic table contains per-element sections (`Fragment H`, `Fragment He`, ..., `Fragment Ne`, up to `Zn`) with four columns per row:
 
 ```text
-s:Sc/SMK_Dtotal/Quantity = "SMK"
-s:Sc/SMK_Dtotal/Component = "WaterPhantom"
-s:Sc/SMK_Dtotal/Result = "Dtotal"
+energy [MeV/u]   z_bar_domain [Gy]   z_bar_star_domain [Gy]   z_bar_nucleus [Gy]
+```
+
+These map directly to `Ad`, `AdStar`, and `An` respectively (`z_bar_nucleus` is the unsaturated single-event dose-mean cell-nucleus specific energy $\bar{z}_{n,D}$).
+
+The table loader also accepts:
+- **5-column per-Z tables**: `Z  E  zd  zdStar  zn`
+- **4-column generic tables** (shared across all ions): `E  zd  zdStar  zn`
+
+Each ion table must contain at least two distinct energy points. Lines beginning with `#` or `//` and non-numeric metadata headers (such as `Parameter ...` lines from `pyMKM`) are ignored.
+
+## Usage
+
+### Standard Scoring
+
+```text
+s:Sc/SMK_Dtotal/Quantity   = "DoseToMedium"
+s:Sc/SMK_Dtotal/Component  = "WaterPhantom"
 s:Sc/SMK_Dtotal/OutputType = "csv"
 s:Sc/SMK_Dtotal/OutputFile = "SMK_Dtotal"
-b:Sc/SMK_Dtotal/OutputAfterRun = "True"
-b:Sc/SMK_Dtotal/OutputAfterRunShouldAccumulate = "False"
 
-s:Sc/SMK_Ad/Quantity = "SMK"
-s:Sc/SMK_Ad/Component = "WaterPhantom"
-s:Sc/SMK_Ad/Result = "Ad"
-s:Sc/SMK_Ad/SMKTableFile = "SMK_table.txt"
-s:Sc/SMK_Ad/OutputType = "csv"
-s:Sc/SMK_Ad/OutputFile = "SMK_Ad"
-b:Sc/SMK_Ad/OutputAfterRun = "True"
-b:Sc/SMK_Ad/OutputAfterRunShouldAccumulate = "False"
+s:Sc/SMK_Ad/Quantity       = "Ad"
+s:Sc/SMK_Ad/Component      = "WaterPhantom"
+s:Sc/SMK_Ad/SMKTableFile   = "SMK_table.txt"
+s:Sc/SMK_Ad/OutputType     = "csv"
+s:Sc/SMK_Ad/OutputFile     = "SMK_Ad"
 
-s:Sc/SMK_AdStar/Quantity = "SMK"
-s:Sc/SMK_AdStar/Component = "WaterPhantom"
-s:Sc/SMK_AdStar/Result = "AdStar"
+s:Sc/SMK_AdStar/Quantity     = "AdStar"
+s:Sc/SMK_AdStar/Component    = "WaterPhantom"
 s:Sc/SMK_AdStar/SMKTableFile = "SMK_table.txt"
-s:Sc/SMK_AdStar/OutputType = "csv"
-s:Sc/SMK_AdStar/OutputFile = "SMK_AdStar"
-b:Sc/SMK_AdStar/OutputAfterRun = "True"
-b:Sc/SMK_AdStar/OutputAfterRunShouldAccumulate = "False"
+s:Sc/SMK_AdStar/OutputType   = "csv"
+s:Sc/SMK_AdStar/OutputFile   = "SMK_AdStar"
 
-s:Sc/SMK_AnStar/Quantity = "SMK"
-s:Sc/SMK_AnStar/Component = "WaterPhantom"
-s:Sc/SMK_AnStar/Result = "AnStar"
-s:Sc/SMK_AnStar/SMKTableFile = "SMK_table.txt"
-s:Sc/SMK_AnStar/OutputType = "csv"
-s:Sc/SMK_AnStar/OutputFile = "SMK_AnStar"
-b:Sc/SMK_AnStar/OutputAfterRun = "True"
-b:Sc/SMK_AnStar/OutputAfterRunShouldAccumulate = "False"
+s:Sc/SMK_An/Quantity       = "An"
+s:Sc/SMK_An/Component      = "WaterPhantom"
+s:Sc/SMK_An/SMKTableFile   = "SMK_table.txt"
+s:Sc/SMK_An/OutputType     = "csv"
+s:Sc/SMK_An/OutputFile     = "SMK_An"
 ```
 
-优化时使用四个按体素 × spot 排列的影响矩阵。对给定的 spot 权重向量 `x`，分别计算 `Dtotal*x`、`Ad*x`、`AdStar*x`、`AnStar*x`。逐体素用后三项除以 `Dtotal*x` 得到剂量平均比能，随后在后处理中计算存活率、等效剂量或 RBE。如果各 spot 的模拟粒子数不同，构建矩阵时对每个 spot 的四项使用同样的归一化比例。
+### Per-Spot Output for Treatment Plan Optimization
 
-## OSMK (2021) 的剂量加权输入
+When simulating one pencil-beam spot per TOPAS run (e.g., via Time Features) to build influence matrices, enable per-run output without cross-run accumulation on all four scorers (set `OutputType = "binary"` for binary workflows):
 
 ```text
-s:Sc/OSMK_Dtotal/Quantity = "DoseToMedium"
-s:Sc/OSMK_Dtotal/Component = "WaterPhantom"
-s:Sc/OSMK_Dtotal/OutputType = "csv"
-s:Sc/OSMK_Dtotal/OutputFile = "OSMK_Dtotal"
+s:Sc/SMK_Dtotal/Quantity                       = "DoseToMedium"
+s:Sc/SMK_Dtotal/Component                      = "WaterPhantom"
+s:Sc/SMK_Dtotal/OutputType                     = "binary"
+s:Sc/SMK_Dtotal/OutputFile                     = "SMK_Dtotal"
+b:Sc/SMK_Dtotal/OutputAfterRun                 = "True"
+b:Sc/SMK_Dtotal/OutputAfterRunShouldAccumulate = "False"
 
-s:Sc/OSMK_Ad/Quantity = "Ad"
-s:Sc/OSMK_Ad/Component = "WaterPhantom"
-s:Sc/OSMK_Ad/SMKTableFile = "SMK_table.txt"
-s:Sc/OSMK_Ad/OutputType = "csv"
-s:Sc/OSMK_Ad/OutputFile = "OSMK_Ad"
+s:Sc/SMK_Ad/Quantity                           = "Ad"
+s:Sc/SMK_Ad/Component                          = "WaterPhantom"
+s:Sc/SMK_Ad/SMKTableFile                       = "SMK_table.txt"
+s:Sc/SMK_Ad/OutputType                         = "binary"
+s:Sc/SMK_Ad/OutputFile                         = "SMK_Ad"
+b:Sc/SMK_Ad/OutputAfterRun                     = "True"
+b:Sc/SMK_Ad/OutputAfterRunShouldAccumulate     = "False"
 
-s:Sc/OSMK_AdStar/Quantity = "AdStar"
-s:Sc/OSMK_AdStar/Component = "WaterPhantom"
-s:Sc/OSMK_AdStar/SMKTableFile = "SMK_table.txt"
-s:Sc/OSMK_AdStar/OutputType = "csv"
-s:Sc/OSMK_AdStar/OutputFile = "OSMK_AdStar"
+s:Sc/SMK_AdStar/Quantity                       = "AdStar"
+s:Sc/SMK_AdStar/Component                      = "WaterPhantom"
+s:Sc/SMK_AdStar/SMKTableFile                   = "SMK_table.txt"
+s:Sc/SMK_AdStar/OutputType                     = "binary"
+s:Sc/SMK_AdStar/OutputFile                     = "SMK_AdStar"
+b:Sc/SMK_AdStar/OutputAfterRun                 = "True"
+b:Sc/SMK_AdStar/OutputAfterRunShouldAccumulate = "False"
 
-s:Sc/OSMK_AnStar/Quantity = "AnStar"
-s:Sc/OSMK_AnStar/Component = "WaterPhantom"
-s:Sc/OSMK_AnStar/SMKTableFile = "SMK_table.txt"
-s:Sc/OSMK_AnStar/OutputType = "csv"
-s:Sc/OSMK_AnStar/OutputFile = "OSMK_AnStar"
+s:Sc/SMK_An/Quantity                           = "An"
+s:Sc/SMK_An/Component                          = "WaterPhantom"
+s:Sc/SMK_An/SMKTableFile                       = "SMK_table.txt"
+s:Sc/SMK_An/OutputType                         = "binary"
+s:Sc/SMK_An/OutputFile                         = "SMK_An"
+b:Sc/SMK_An/OutputAfterRun                     = "True"
+b:Sc/SMK_An/OutputAfterRunShouldAccumulate     = "False"
 ```
 
-`Ad`、`AdStar`、`AnStar` 分别为三列比能的剂量加权和。兼容的参数名 `AnStar` 读取的是 pyMKM 的**无星号核比能**列。对每个体素，用 `OSMK_Dtotal` 归一化三个分子。对多束或多个批次，先加总相应分子与剂量，再归一化。三个分子的物理单位为 Gy²，TOPAS CSV 以无单位数值输出。
+Arrange the per-spot outputs into four voxel-by-spot matrices $\mathbf{D}$, $\mathbf{A}_d$, $\mathbf{A}_d^*$, and $\mathbf{A}_n$ (using the same per-spot history normalization across all four matrices). For a spot-weight vector $\mathbf{x}$, compute the mixed-field dose and dose-mean specific energies element-wise:
 
-### 两个模型共用的计分规则
+$$D = \mathbf{D}\mathbf{x}, \qquad \bar{z}_{d,D} = \frac{\mathbf{A}_d\mathbf{x}}{D}, \qquad \bar{z}_{d,D}^* = \frac{\mathbf{A}_d^*\mathbf{x}}{D}, \qquad \bar{z}_{n,D} = \frac{\mathbf{A}_n\mathbf{x}}{D}$$
 
-- 离子步按步前的 (Z) 和 (E/A) 查表。离子直接产生的 δ 电子及其电子后代使用同一母离子在产生步的品质，在**实际沉积体素**计入分子。电子沉积使用该电子步的粒子权重。分母由 `DoseToMedium` 计量。同一笔能量沉积只计一次。
-- `SMKTableFile` 的相对路径以启动 `topas` 的工作目录为准。独立电子或光子成分的辐射品质需要另外建模。离子查表覆盖范围之外的贡献也应在解释结果时考虑。
-- `EnergyIsPerNucleon` 默认 `"True"`，设为 `"False"` 后能量列应使用总动能 MeV。`ClampEnergyToTableRange` 默认 `"True"`，设为 `"False"` 时跳过端点及表外能量。`AbortIfIonMissingFromTable` 默认 `"False"`，设为 `"True"` 时遇到未覆盖的元素即终止。原有实现将 (Z>10) 映射到 (Z=10)。
+## Parameters
 
-## 验证
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `SMKTableFile` | string | *(required)* | Path to the microdosimetric lookup table (relative paths resolve from the working directory where `topas` is launched). |
+| `EnergyIsPerNucleon` | bool | `"True"` | Interpret the table energy column as kinetic energy per nucleon (MeV/u). Set to `"False"` for total kinetic energy (MeV). |
+| `ClampEnergyToTableRange` | bool | `"True"` | Clamp out-of-range energies to the table endpoints. Set to `"False"` to skip steps outside the table energy bounds. |
+| `AbortIfIonMissingFromTable` | bool | `"False"` | Abort the session if an ion's atomic number $Z$ is absent from a per-$Z$ table. When `"False"`, ions heavier than the highest tabulated $Z$ clamp to the highest tabulated $Z$ (e.g., $Z > 10 \to \mathrm{Ne}$ for an H–Ne table). |
+| `OutputWeightingFactor` | unitless | `1.0` | Optional scalar multiplier applied to scored deposits. |
 
-- OpenTOPAS 4.2.3 和 Geant4 11.3.2 下，200 MeV/u 的质子、氦-4 和碳-12 分别穿过 0.1 mm 水层。电子产生阈值取 0.1、1、10 mm 时，三个分子除以总剂量所得的比能与本次测试表值的最大相对偏差为 0.0083%。
+## Scoring Rules and Physics Notes
 
-- 两个独立 spot 各输出四个量、每个量六个体素。CSV 数值和二进制数据均与同一 run 中对应的 OSMK scorer 完全一致。
+- **Ion steps**: Evaluated using pre-step $(Z, E/A)$ with log-linear interpolation in energy (linear fallback if an energy endpoint is $\le 0$).
+- **Secondary ($\delta$) electron attribution**: Secondary electrons produced by ions (and their descendant electrons) inherit the creating ion's $(Z, E/A)$ at the production step and contribute $\Delta D_e \times z_q(Z_{\mathrm{ion}}, E_{\mathrm{ion}}/A)$ in the voxel where the electron deposits energy, weighted by the electron step's particle weight. Because track-structure radial dose models already treat $\delta$ electrons as part of the ion track, including them in both the numerator and `DoseToMedium` eliminates dependence on Geant4's electron production cut (`CutForElectron`).
+- **Independent electron/photon beams**: Electrons not descending from an ion are not assigned ion table values and score `0` in `Ad`, `AdStar`, and `An`.
+- **Thread safety**: Parent-ion attribution is stored in a per-worker stepping-action wrapper (`TsSMKSteppingAction`) attached to each worker thread's `G4TrackingManager`, supporting multi-threaded OpenTOPAS runs (`Ts/NumberOfThreads > 1`).
 
-## 许可
+## Post-Processing for SMK (2018) and OSMK (2021 / 2023)
 
-本仓库代码采用 [MIT 许可](LICENSE)。
+From the voxel-wise $(D,\, \bar{z}_{d,D},\, \bar{z}_{d,D}^*,\, \bar{z}_{n,D})$:
+
+- **SMK (Inaniwa & Kanematsu, 2018)**:
+  $$\alpha_{\mathrm{SMK}} = \alpha_0 + \beta_0 \bar{z}_{d,D}^*, \qquad \beta_{\mathrm{SMK}} = \frac{\bar{z}_{d,D}^*}{\bar{z}_{d,D}} \beta_0$$
+  $$S(D) = \exp\!\left(-\alpha_{\mathrm{SMK}} D - \beta_{\mathrm{SMK}} D^2\right) \left[1 + D\left(-\beta_{\mathrm{SMK}} + \frac{1}{2}\left(\alpha_{\mathrm{SMK}} + 2\beta_{\mathrm{SMK}} D\right)^2\right)\bar{z}_{n,D}\right]$$
+
+- **OSMK (Inaniwa et al., 2021)**:
+  Because OSMK (2021) keeps $r_d$ and $z_0$ fixed to the normoxic table, the **exact same four scored maps** support voxel-wise hypoxia post-processing for arbitrary 3D $\mathrm{pO}_2$ distributions:
+  $$R(\bar{z}_{d,D}, \mathrm{pO}_2) = \frac{\mathrm{pO}_2 + K}{\mathrm{pO}_2 + K\,\dfrac{(\bar{z}_{d,D}/z_R)^\gamma + 1}{(\bar{z}_{d,D}/z_R)^\gamma + R_m}}$$
+  $$\alpha_{\mathrm{OSMK}} = \alpha_L + \frac{\alpha_S}{R} + \frac{\beta_0 \bar{z}_{d,D}^*}{R^2}, \qquad \beta_{\mathrm{OSMK}} = \frac{\bar{z}_{d,D}^*}{\bar{z}_{d,D}} \frac{\beta_0}{R^2}$$
+  followed by the same survival equation as SMK with $(\alpha_{\mathrm{OSMK}}, \beta_{\mathrm{OSMK}})$.
+
+- **OSMK (Inaniwa et al., 2023)**:
+  - For a **uniform $\mathrm{pO}_2$**, generate the oxygen-scaled table with `pyMKM` (`apply_oxygen_effect=True`) and run this extension unchanged.
+  - For **3D heterogeneous $\mathrm{pO}_2$** under OSMK (2023), $r_{d,\mathrm{eff}}(\mathrm{pO}_2)$ and $z_{0,\mathrm{eff}}(\mathrm{pO}_2)$ vary per voxel and require $\mathrm{pO}_2$-dependent multi-table lookup during transport, which is outside the scope of this single-table scorer.
+
+## Verification
+
+Verified on OpenTOPAS 4.2.3 with Geant4 11.3.2:
+
+- **$\delta$-electron cut invariance**: 200 MeV/u H, $^4\mathrm{He}$, and $^{12}\mathrm{C}$ beams traversing a 0.1 mm water slab across `CutForElectron` = 0.1, 1, and 10 mm reproduced tabulated $(\bar{z}_{d,D},\, \bar{z}_{d,D}^*,\, \bar{z}_{n,D})$ within `< 0.01%` relative deviation after dividing by `DoseToMedium`.
+- **Independent electron beam**: A primary electron beam scored `0` in `Ad`, `AdStar`, and `An`.
+- **Multi-threading**: Multi-threaded execution (`Ts/NumberOfThreads > 1`) produced consistent results and exited cleanly.
+- **Per-spot output**: Sequential multi-run spot scoring (`OutputAfterRun = "True"`, `OutputAfterRunShouldAccumulate = "False"`) verified in both `csv` and `binary` formats.
+
+## References
+
+- Inaniwa T. & Kanematsu N. (2018), *Adaptation of stochastic microdosimetric kinetic model for charged-particle therapy treatment planning*, Phys. Med. Biol. 63, 095011. [DOI: 10.1088/1361-6560/aabede](https://doi.org/10.1088/1361-6560/aabede)
+- Inaniwa T. et al. (2021), *Adaptation of stochastic microdosimetric kinetic model to hypoxia for hypo-fractionated multi-ion therapy treatment planning*, Phys. Med. Biol. 66, 205007. [DOI: 10.1088/1361-6560/ac29cc](https://doi.org/10.1088/1361-6560/ac29cc)
+- Magro G. et al. (2025), *pyMKM: An Open-Source Python Package for Microdosimetric Kinetic Model Calculation in Research and Clinical Applications*, Computation 13(11), 264. [DOI: 10.3390/computation13110264](https://doi.org/10.3390/computation13110264)
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

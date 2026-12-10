@@ -1,18 +1,18 @@
-// Extra Class for OSMK numerator scorer base
+// Extra Class for SMK numerator scorer base
 
-#include "TsScoreOSMKBase.hh"
+#include "TsScoreSMKBase.hh"
 
 #include "TsParameterManager.hh"
 
 #include "G4EventManager.hh"
 #include "G4ParticleDefinition.hh"
+#include "G4Step.hh"
 #include "G4SteppingManager.hh"
+#include "G4SystemOfUnits.hh"
 #include "G4Track.hh"
 #include "G4TrackingManager.hh"
-#include "G4UserSteppingAction.hh"
-#include "G4Step.hh"
-#include "G4SystemOfUnits.hh"
 #include "G4UIcommand.hh"
+#include "G4UserSteppingAction.hh"
 
 #include <algorithm>
 #include <cctype>
@@ -90,21 +90,21 @@ G4bool IsElectron(const G4Track& track)
 } // namespace
 
 
-class TsOSMKSteppingAction final : public G4UserSteppingAction
+class TsSMKSteppingAction final : public G4UserSteppingAction
 {
 public:
-	explicit TsOSMKSteppingAction(G4UserSteppingAction* previousAction)
+	explicit TsSMKSteppingAction(G4UserSteppingAction* previousAction)
 	: fPreviousAction(previousAction)
 	{
 	}
 
-	static TsOSMKSteppingAction* Install()
+	static TsSMKSteppingAction* Install()
 	{
 		auto* trackingManager = G4EventManager::GetEventManager()->GetTrackingManager();
 		auto* previousAction = trackingManager->GetSteppingManager()->GetUserAction();
-		auto* action = dynamic_cast<TsOSMKSteppingAction*>(previousAction);
+		auto* action = dynamic_cast<TsSMKSteppingAction*>(previousAction);
 		if (!action) {
-			action = new TsOSMKSteppingAction(previousAction);
+			action = new TsSMKSteppingAction(previousAction);
 			// Keep the original action visible to TOPAS while Geant4 calls this wrapper.
 			trackingManager->SetUserAction(action);
 		}
@@ -165,8 +165,8 @@ private:
 };
 
 
-TsScoreOSMKBase::TsScoreOSMKBase(TsParameterManager* pM, TsMaterialManager* mM, TsGeometryManager* gM, TsScoringManager* scM, TsExtensionManager* eM,
-								 G4String scorerName, G4String quantity, G4String outFileName, G4bool isSubScorer, OSMKQuantity quantityToScore)
+TsScoreSMKBase::TsScoreSMKBase(TsParameterManager* pM, TsMaterialManager* mM, TsGeometryManager* gM, TsScoringManager* scM, TsExtensionManager* eM,
+							   G4String scorerName, G4String quantity, G4String outFileName, G4bool isSubScorer, SMKQuantity quantityToScore)
 : TsVBinnedScorer(pM, mM, gM, scM, eM, scorerName, quantity, outFileName, isSubScorer),
   fQuantityToScore(quantityToScore),
   fEnergyIsPerNucleon(true),
@@ -178,7 +178,7 @@ TsScoreOSMKBase::TsScoreOSMKBase(TsParameterManager* pM, TsMaterialManager* mM, 
 	SetUnit("");
 
 	if (!fPm->ParameterExists(GetFullParmName("SMKTableFile"))) {
-		G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+		G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 		G4cerr << "Missing required parameter: " << GetFullParmName("SMKTableFile") << G4endl;
 		fPm->AbortSession(1);
 	}
@@ -201,31 +201,31 @@ TsScoreOSMKBase::TsScoreOSMKBase(TsParameterManager* pM, TsMaterialManager* mM, 
 }
 
 
-TsScoreOSMKBase::~TsScoreOSMKBase() {;}
+TsScoreSMKBase::~TsScoreSMKBase() {;}
 
 
-void TsScoreOSMKBase::UserHookForBeginOfTrack(const G4Track*)
+void TsScoreSMKBase::UserHookForBeginOfTrack(const G4Track*)
 {
 	if (!fSteppingAction)
-		fSteppingAction = TsOSMKSteppingAction::Install();
+		fSteppingAction = TsSMKSteppingAction::Install();
 }
 
 
-void TsScoreOSMKBase::UserHookForEndOfTrack(const G4Track* track)
+void TsScoreSMKBase::UserHookForEndOfTrack(const G4Track* track)
 {
 	if (fSteppingAction && IsElectron(*track))
 		fSteppingAction->ForgetTrack(*track);
 }
 
 
-void TsScoreOSMKBase::UserHookForEndOfEvent()
+void TsScoreSMKBase::UserHookForEndOfEvent()
 {
 	if (fSteppingAction)
 		fSteppingAction->EndEvent();
 }
 
 
-void TsScoreOSMKBase::UpdateForSpecificParameterChange(G4String parameter)
+void TsScoreSMKBase::UpdateForSpecificParameterChange(G4String parameter)
 {
 	G4String parameterLower = parameter;
 	G4StrUtil::to_lower(parameterLower);
@@ -252,7 +252,7 @@ void TsScoreOSMKBase::UpdateForSpecificParameterChange(G4String parameter)
 }
 
 
-void TsScoreOSMKBase::LoadTable()
+void TsScoreSMKBase::LoadTable()
 {
 	fGenericTable.clear();
 	fTablesByZ.clear();
@@ -260,7 +260,7 @@ void TsScoreOSMKBase::LoadTable()
 
 	std::ifstream input(fTableFile.c_str());
 	if (!input) {
-		G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+		G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 		G4cerr << "Could not open SMK table file: " << fTableFile << G4endl;
 		fPm->AbortSession(1);
 	}
@@ -293,7 +293,7 @@ void TsScoreOSMKBase::LoadTable()
 			tokenStream >> fragmentSymbol;
 			currentFragmentZ = FragmentSymbolToZ(fragmentSymbol);
 			if (currentFragmentZ <= 0) {
-				G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+				G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 				G4cerr << "Unknown fragment symbol in SMK table line " << lineNumber << ": " << fragmentSymbol << G4endl;
 				fPm->AbortSession(1);
 			}
@@ -312,7 +312,7 @@ void TsScoreOSMKBase::LoadTable()
 		if (values.size() == 4) {
 			if (currentFragmentZ > 0) {
 				if (sawGenericTable) {
-					G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+					G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 					G4cerr << "SMK table mixes generic rows and Fragment sections at line " << lineNumber << "." << G4endl;
 					fPm->AbortSession(1);
 				}
@@ -324,7 +324,7 @@ void TsScoreOSMKBase::LoadTable()
 			}
 
 			if (sawPerZTable) {
-				G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+				G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 				G4cerr << "SMK table mixes four-column and five-column rows at line " << lineNumber << "." << G4endl;
 				fPm->AbortSession(1);
 			}
@@ -334,7 +334,7 @@ void TsScoreOSMKBase::LoadTable()
 			fGenericTable.push_back(entry);
 		} else if (values.size() >= 5) {
 			if (sawGenericTable) {
-				G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+				G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 				G4cerr << "SMK table mixes four-column and five-column rows at line " << lineNumber << "." << G4endl;
 				fPm->AbortSession(1);
 			}
@@ -342,7 +342,7 @@ void TsScoreOSMKBase::LoadTable()
 			sawPerZTable = true;
 			G4int z = static_cast<G4int>(std::floor(values[0] + 0.5));
 			if (z <= 0 || std::fabs(values[0] - z) > 1.e-6) {
-				G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+				G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 				G4cerr << "Invalid Z value in SMK table line " << lineNumber << "." << G4endl;
 				fPm->AbortSession(1);
 			}
@@ -350,7 +350,7 @@ void TsScoreOSMKBase::LoadTable()
 			TableEntry entry = { values[1], values[2], values[3], values[4] };
 			fTablesByZ[z].push_back(entry);
 		} else {
-			G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+			G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 			G4cerr << "SMK table line " << lineNumber << " has fewer than four numeric columns." << G4endl;
 			fPm->AbortSession(1);
 		}
@@ -362,32 +362,32 @@ void TsScoreOSMKBase::LoadTable()
 		ValidateTable(fGenericTable, "generic table");
 	} else if (sawPerZTable) {
 		fUsePerZTable = true;
-		for (std::map<G4int, std::vector<TableEntry> >::iterator it = fTablesByZ.begin(); it != fTablesByZ.end(); ++it) {
-			std::sort(it->second.begin(), it->second.end(),
+		for (auto& kv : fTablesByZ) {
+			std::sort(kv.second.begin(), kv.second.end(),
 					  [](const TableEntry& a, const TableEntry& b) { return a.energyMeVPerU < b.energyMeVPerU; });
 			G4String tableName = "Z=";
-			tableName += G4UIcommand::ConvertToString(it->first);
-			ValidateTable(it->second, tableName);
+			tableName += G4UIcommand::ConvertToString(kv.first);
+			ValidateTable(kv.second, tableName);
 		}
 	} else {
-		G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+		G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 		G4cerr << "SMK table file contains no usable rows: " << fTableFile << G4endl;
 		fPm->AbortSession(1);
 	}
 }
 
 
-void TsScoreOSMKBase::ValidateTable(const std::vector<TableEntry>& table, const G4String& tableName)
+void TsScoreSMKBase::ValidateTable(const std::vector<TableEntry>& table, const G4String& tableName)
 {
 	if (table.size() < 2) {
-		G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+		G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 		G4cerr << "SMK " << tableName << " must contain at least two energy rows." << G4endl;
 		fPm->AbortSession(1);
 	}
 
 	for (size_t i = 1; i < table.size(); i++) {
 		if (table[i].energyMeVPerU <= table[i - 1].energyMeVPerU) {
-			G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+			G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 			G4cerr << "SMK " << tableName << " has duplicate or non-increasing energies near "
 				   << table[i].energyMeVPerU << " MeV/u." << G4endl;
 			fPm->AbortSession(1);
@@ -396,15 +396,15 @@ void TsScoreOSMKBase::ValidateTable(const std::vector<TableEntry>& table, const 
 }
 
 
-G4int TsScoreOSMKBase::FragmentSymbolToZ(const std::string& symbol) const
+G4int TsScoreSMKBase::FragmentSymbolToZ(const std::string& symbol) const
 {
 	if (symbol.empty())
 		return 0;
 
 	std::string normalized = symbol;
-	normalized[0] = static_cast<char>(std::toupper(normalized[0]));
+	normalized[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(normalized[0])));
 	for (size_t i = 1; i < normalized.size(); i++)
-		normalized[i] = static_cast<char>(std::tolower(normalized[i]));
+		normalized[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(normalized[i])));
 
 	static const char* symbols[] = {
 		"",
@@ -422,60 +422,71 @@ G4int TsScoreOSMKBase::FragmentSymbolToZ(const std::string& symbol) const
 }
 
 
-G4bool TsScoreOSMKBase::LookupTableValue(G4int z, G4double energyMeVPerU, G4double& value) const
+G4bool TsScoreSMKBase::LookupTableValue(G4int z, G4double energyMeVPerU, G4double& value) const
 {
-	const std::vector<TableEntry>* table = 0;
+	const std::vector<TableEntry>* table = nullptr;
 
 	if (fUsePerZTable) {
-		std::map<G4int, std::vector<TableEntry> >::const_iterator it = fTablesByZ.find(z);
+		auto it = fTablesByZ.find(z);
 		if (it == fTablesByZ.end()) {
 			if (fAbortIfIonMissingFromTable) {
-				G4cerr << "Topas is exiting due to an error in OSMK scorer setup." << G4endl;
+				G4cerr << "Topas is exiting due to an error in SMK scorer setup." << G4endl;
 				G4cerr << "No SMK table data found for ion Z=" << z << "." << G4endl;
 				fPm->AbortSession(1);
 			}
-			return false;
+			if (z > fTablesByZ.rbegin()->first) {
+				table = &(fTablesByZ.rbegin()->second);
+			} else {
+				return false;
+			}
+		} else {
+			table = &(it->second);
 		}
-		table = &(it->second);
 	} else {
 		table = &fGenericTable;
 	}
 
-	if (energyMeVPerU <= (*table)[0].energyMeVPerU) {
+	if (energyMeVPerU < table->front().energyMeVPerU) {
 		if (!fClampEnergyToTableRange)
 			return false;
-		value = SelectValue((*table)[0]);
+		value = SelectValue(table->front());
+		return true;
+	}
+	if (energyMeVPerU == table->front().energyMeVPerU) {
+		value = SelectValue(table->front());
 		return true;
 	}
 
-	if (energyMeVPerU >= (*table)[table->size() - 1].energyMeVPerU) {
+	if (energyMeVPerU > table->back().energyMeVPerU) {
 		if (!fClampEnergyToTableRange)
 			return false;
-		value = SelectValue((*table)[table->size() - 1]);
+		value = SelectValue(table->back());
+		return true;
+	}
+	if (energyMeVPerU == table->back().energyMeVPerU) {
+		value = SelectValue(table->back());
 		return true;
 	}
 
-	for (size_t i = 1; i < table->size(); i++) {
-		if (energyMeVPerU <= (*table)[i].energyMeVPerU) {
-			const TableEntry& lower = (*table)[i - 1];
-			const TableEntry& upper = (*table)[i];
-			G4double fraction = 0.;
-			if (energyMeVPerU > 0. && lower.energyMeVPerU > 0. && upper.energyMeVPerU > 0.) {
-				fraction = (std::log(energyMeVPerU) - std::log(lower.energyMeVPerU)) /
-						   (std::log(upper.energyMeVPerU) - std::log(lower.energyMeVPerU));
-			} else {
-				fraction = (energyMeVPerU - lower.energyMeVPerU) / (upper.energyMeVPerU - lower.energyMeVPerU);
-			}
-			value = SelectValue(lower) + fraction * (SelectValue(upper) - SelectValue(lower));
-			return true;
-		}
-	}
+	auto upperIt = std::lower_bound(
+		table->begin(), table->end(), energyMeVPerU,
+		[](const TableEntry& entry, G4double e) { return entry.energyMeVPerU < e; });
 
-	return false;
+	const TableEntry& upper = *upperIt;
+	const TableEntry& lower = *(upperIt - 1);
+	G4double fraction = 0.;
+	if (energyMeVPerU > 0. && lower.energyMeVPerU > 0. && upper.energyMeVPerU > 0.) {
+		fraction = (std::log(energyMeVPerU) - std::log(lower.energyMeVPerU)) /
+				   (std::log(upper.energyMeVPerU) - std::log(lower.energyMeVPerU));
+	} else {
+		fraction = (energyMeVPerU - lower.energyMeVPerU) / (upper.energyMeVPerU - lower.energyMeVPerU);
+	}
+	value = SelectValue(lower) + fraction * (SelectValue(upper) - SelectValue(lower));
+	return true;
 }
 
 
-G4double TsScoreOSMKBase::SelectValue(const TableEntry& entry) const
+G4double TsScoreSMKBase::SelectValue(const TableEntry& entry) const
 {
 	if (fQuantityToScore == ScoreAd)
 		return entry.zd;
@@ -485,7 +496,7 @@ G4double TsScoreOSMKBase::SelectValue(const TableEntry& entry) const
 }
 
 
-G4bool TsScoreOSMKBase::ProcessHits(G4Step* aStep, G4TouchableHistory*)
+G4bool TsScoreSMKBase::ProcessHits(G4Step* aStep, G4TouchableHistory*)
 {
 	if (!fIsActive) {
 		fSkippedWhileInactive++;
@@ -505,12 +516,11 @@ G4bool TsScoreOSMKBase::ProcessHits(G4Step* aStep, G4TouchableHistory*)
 		return false;
 	}
 
-	const G4int z = std::min(ion.z, 10);
 	const G4double lookupEnergy = fEnergyIsPerNucleon
 		? ion.kineticEnergyMeV / ion.a : ion.kineticEnergyMeV;
 
 	G4double tableValue = 0.;
-	if (!LookupTableValue(z, lookupEnergy, tableValue))
+	if (!LookupTableValue(ion.z, lookupEnergy, tableValue))
 		return false;
 
 	ResolveSolid(aStep);

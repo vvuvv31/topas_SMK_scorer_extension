@@ -1,5 +1,5 @@
-#ifndef TsScoreOSMKBase_hh
-#define TsScoreOSMKBase_hh
+#ifndef TsScoreSMKBase_hh
+#define TsScoreSMKBase_hh
 
 #include "TsVBinnedScorer.hh"
 
@@ -8,28 +8,28 @@
 #include <vector>
 
 class G4Track;
-class TsOSMKSteppingAction;
+class TsSMKSteppingAction;
 
-class TsScoreOSMKBase : public TsVBinnedScorer
+class TsScoreSMKBase : public TsVBinnedScorer
 {
 public:
-	enum OSMKQuantity {
+	enum SMKQuantity {
 		ScoreAd,
 		ScoreAdStar,
-		ScoreAnStar
+		ScoreAn
 	};
 
-	TsScoreOSMKBase(TsParameterManager* pM, TsMaterialManager* mM, TsGeometryManager* gM, TsScoringManager* scM, TsExtensionManager* eM,
-					G4String scorerName, G4String quantity, G4String outFileName, G4bool isSubScorer, OSMKQuantity quantityToScore);
+	TsScoreSMKBase(TsParameterManager* pM, TsMaterialManager* mM, TsGeometryManager* gM, TsScoringManager* scM, TsExtensionManager* eM,
+				   G4String scorerName, G4String quantity, G4String outFileName, G4bool isSubScorer, SMKQuantity quantityToScore);
 
-	virtual ~TsScoreOSMKBase();
+	virtual ~TsScoreSMKBase();
 
-	G4bool ProcessHits(G4Step*, G4TouchableHistory*);
+	G4bool ProcessHits(G4Step*, G4TouchableHistory*) override;
 	void UserHookForBeginOfTrack(const G4Track*) override;
 	void UserHookForEndOfTrack(const G4Track*) override;
 	void UserHookForEndOfEvent() override;
 
-	void UpdateForSpecificParameterChange(G4String);
+	void UpdateForSpecificParameterChange(G4String) override;
 
 private:
 	struct TableEntry {
@@ -45,8 +45,8 @@ private:
 	G4bool LookupTableValue(G4int z, G4double energyMeVPerU, G4double& value) const;
 	G4double SelectValue(const TableEntry& entry) const;
 
-	TsOSMKSteppingAction* fSteppingAction = nullptr;
-	OSMKQuantity fQuantityToScore;
+	TsSMKSteppingAction* fSteppingAction = nullptr;
+	SMKQuantity fQuantityToScore;
 	G4String fTableFile;
 	G4bool fEnergyIsPerNucleon;
 	G4bool fClampEnergyToTableRange;

@@ -1,9 +1,9 @@
 #ifndef TsScoreAdStar_hh
 #define TsScoreAdStar_hh
 
-#include "TsScoreOSMKBase.hh"
+#include "TsScoreSMKBase.hh"
 
-class TsScoreAdStar : public TsScoreOSMKBase
+class TsScoreAdStar : public TsScoreSMKBase
 {
 public:
 	TsScoreAdStar(TsParameterManager* pM, TsMaterialManager* mM, TsGeometryManager* gM, TsScoringManager* scM, TsExtensionManager* eM,
