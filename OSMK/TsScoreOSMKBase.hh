@@ -7,7 +7,8 @@
 #include <string>
 #include <vector>
 
-class G4ParticleDefinition;
+class G4Track;
+class TsOSMKSteppingAction;
 
 class TsScoreOSMKBase : public TsVBinnedScorer
 {
@@ -24,6 +25,9 @@ public:
 	virtual ~TsScoreOSMKBase();
 
 	G4bool ProcessHits(G4Step*, G4TouchableHistory*);
+	void UserHookForBeginOfTrack(const G4Track*) override;
+	void UserHookForEndOfTrack(const G4Track*) override;
+	void UserHookForEndOfEvent() override;
 
 	void UpdateForSpecificParameterChange(G4String);
 
@@ -32,16 +36,16 @@ private:
 		G4double energyMeVPerU;
 		G4double zd;
 		G4double zdStar;
-		G4double znStar;
+		G4double zn;
 	};
 
 	void LoadTable();
 	void ValidateTable(const std::vector<TableEntry>& table, const G4String& tableName);
 	G4int FragmentSymbolToZ(const std::string& symbol) const;
-	G4bool GetIonZA(const G4ParticleDefinition* particle, G4int& z, G4int& a) const;
 	G4bool LookupTableValue(G4int z, G4double energyMeVPerU, G4double& value) const;
 	G4double SelectValue(const TableEntry& entry) const;
 
+	TsOSMKSteppingAction* fSteppingAction = nullptr;
 	OSMKQuantity fQuantityToScore;
 	G4String fTableFile;
 	G4bool fEnergyIsPerNucleon;

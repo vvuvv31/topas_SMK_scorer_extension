@@ -4,7 +4,12 @@
 
 #include "TsParameterManager.hh"
 
+#include "G4EventManager.hh"
 #include "G4ParticleDefinition.hh"
+#include "G4SteppingManager.hh"
+#include "G4Track.hh"
+#include "G4TrackingManager.hh"
+#include "G4UserSteppingAction.hh"
 #include "G4Step.hh"
 #include "G4SystemOfUnits.hh"
 #include "G4UIcommand.hh"
@@ -13,8 +18,152 @@
 #include <cctype>
 #include <cmath>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <unordered_map>
+
+namespace {
+
+struct IonQuality {
+	G4int z;
+	G4int a;
+	G4double kineticEnergyMeV;
+};
+
+G4bool GetIonZA(const G4ParticleDefinition* particle, G4int& z, G4int& a)
+{
+	if (!particle)
+		return false;
+
+	const G4String& name = particle->GetParticleName();
+	if (name == "proton") {
+		z = 1;
+		a = 1;
+		return true;
+	}
+	if (name == "deuteron") {
+		z = 1;
+		a = 2;
+		return true;
+	}
+	if (name == "triton") {
+		z = 1;
+		a = 3;
+		return true;
+	}
+	if (name == "He3" || name == "helion") {
+		z = 2;
+		a = 3;
+		return true;
+	}
+	if (name == "alpha") {
+		z = 2;
+		a = 4;
+		return true;
+	}
+
+	G4int pdg = particle->GetPDGEncoding();
+	if (pdg > 1000000000) {
+		z = (pdg / 10000) % 1000;
+		a = (pdg / 10) % 1000;
+		return z > 0 && a > 0;
+	}
+
+	return false;
+}
+
+G4bool GetIonQuality(const G4Step& step, IonQuality& ion)
+{
+	if (!GetIonZA(step.GetTrack()->GetParticleDefinition(), ion.z, ion.a))
+		return false;
+
+	ion.kineticEnergyMeV = step.GetPreStepPoint()->GetKineticEnergy() / MeV;
+	return true;
+}
+
+G4bool IsElectron(const G4Track& track)
+{
+	return track.GetParticleDefinition()->GetPDGEncoding() == 11;
+}
+
+} // namespace
+
+
+class TsOSMKSteppingAction final : public G4UserSteppingAction
+{
+public:
+	explicit TsOSMKSteppingAction(G4UserSteppingAction* previousAction)
+	: fPreviousAction(previousAction)
+	{
+	}
+
+	static TsOSMKSteppingAction* Install()
+	{
+		auto* trackingManager = G4EventManager::GetEventManager()->GetTrackingManager();
+		auto* previousAction = trackingManager->GetSteppingManager()->GetUserAction();
+		auto* action = dynamic_cast<TsOSMKSteppingAction*>(previousAction);
+		if (!action) {
+			action = new TsOSMKSteppingAction(previousAction);
+			// Keep the original action visible to TOPAS while Geant4 calls this wrapper.
+			trackingManager->SetUserAction(action);
+		}
+		return action;
+	}
+
+	void UserSteppingAction(const G4Step* step) override
+	{
+		if (fPreviousAction)
+			fPreviousAction->UserSteppingAction(step);
+
+		if (step->GetNumberOfSecondariesInCurrentStep() == 0)
+			return;
+
+		const auto& track = *step->GetTrack();
+		IonQuality ion{};
+		if (!GetIonQuality(*step, ion) && !(IsElectron(track) && GetElectronOrigin(track, ion)))
+			return;
+
+		for (const auto* secondary : *step->GetSecondaryInCurrentStep()) {
+			if (IsElectron(*secondary))
+				fElectronOrigins[secondary] = {track.GetTrackID(), ion};
+		}
+	}
+
+	G4bool GetElectronOrigin(const G4Track& electron, IonQuality& ion) const
+	{
+		const auto origin = fElectronOrigins.find(&electron);
+		// Tracks discarded before transport can leave an address that Geant4 reuses.
+		if (origin == fElectronOrigins.end() || origin->second.parentId != electron.GetParentID())
+			return false;
+
+		ion = origin->second.ion;
+		return true;
+	}
+
+	void ForgetTrack(const G4Track& track)
+	{
+		const auto status = track.GetTrackStatus();
+		if (status == fStopAndKill || status == fKillTrackAndSecondaries)
+			fElectronOrigins.erase(&track);
+	}
+
+	void EndEvent()
+	{
+		fElectronOrigins.clear();
+	}
+
+private:
+	struct ElectronOrigin {
+		G4int parentId;
+		IonQuality ion;
+	};
+
+	// The stepping manager owns this wrapper. The wrapper owns the action it delegates to.
+	std::unique_ptr<G4UserSteppingAction> fPreviousAction;
+	std::unordered_map<const G4Track*, ElectronOrigin> fElectronOrigins;
+};
+
 
 TsScoreOSMKBase::TsScoreOSMKBase(TsParameterManager* pM, TsMaterialManager* mM, TsGeometryManager* gM, TsScoringManager* scM, TsExtensionManager* eM,
 								 G4String scorerName, G4String quantity, G4String outFileName, G4bool isSubScorer, OSMKQuantity quantityToScore)
@@ -53,6 +202,27 @@ TsScoreOSMKBase::TsScoreOSMKBase(TsParameterManager* pM, TsMaterialManager* mM, 
 
 
 TsScoreOSMKBase::~TsScoreOSMKBase() {;}
+
+
+void TsScoreOSMKBase::UserHookForBeginOfTrack(const G4Track*)
+{
+	if (!fSteppingAction)
+		fSteppingAction = TsOSMKSteppingAction::Install();
+}
+
+
+void TsScoreOSMKBase::UserHookForEndOfTrack(const G4Track* track)
+{
+	if (fSteppingAction && IsElectron(*track))
+		fSteppingAction->ForgetTrack(*track);
+}
+
+
+void TsScoreOSMKBase::UserHookForEndOfEvent()
+{
+	if (fSteppingAction)
+		fSteppingAction->EndEvent();
+}
 
 
 void TsScoreOSMKBase::UpdateForSpecificParameterChange(G4String parameter)
@@ -252,49 +422,6 @@ G4int TsScoreOSMKBase::FragmentSymbolToZ(const std::string& symbol) const
 }
 
 
-G4bool TsScoreOSMKBase::GetIonZA(const G4ParticleDefinition* particle, G4int& z, G4int& a) const
-{
-	if (!particle)
-		return false;
-
-	G4String name = particle->GetParticleName();
-	if (name == "proton") {
-		z = 1;
-		a = 1;
-		return true;
-	}
-	if (name == "deuteron") {
-		z = 1;
-		a = 2;
-		return true;
-	}
-	if (name == "triton") {
-		z = 1;
-		a = 3;
-		return true;
-	}
-	if (name == "He3" || name == "helion") {
-		z = 2;
-		a = 3;
-		return true;
-	}
-	if (name == "alpha") {
-		z = 2;
-		a = 4;
-		return true;
-	}
-
-	G4int pdg = particle->GetPDGEncoding();
-	if (pdg > 1000000000) {
-		z = (pdg / 10000) % 1000;
-		a = (pdg / 10) % 1000;
-		return z > 0 && a > 0;
-	}
-
-	return false;
-}
-
-
 G4bool TsScoreOSMKBase::LookupTableValue(G4int z, G4double energyMeVPerU, G4double& value) const
 {
 	const std::vector<TableEntry>* table = 0;
@@ -354,7 +481,7 @@ G4double TsScoreOSMKBase::SelectValue(const TableEntry& entry) const
 		return entry.zd;
 	if (fQuantityToScore == ScoreAdStar)
 		return entry.zdStar;
-	return entry.znStar;
+	return entry.zn;
 }
 
 
@@ -369,20 +496,21 @@ G4bool TsScoreOSMKBase::ProcessHits(G4Step* aStep, G4TouchableHistory*)
 	if (edep <= 0.)
 		return false;
 
-	G4int z = 0;
-	G4int a = 0;
-	if (!GetIonZA(aStep->GetTrack()->GetParticleDefinition(), z, a))
+	const auto& track = *aStep->GetTrack();
+	IonQuality ion{};
+	if (IsElectron(track)) {
+		if (!fSteppingAction || !fSteppingAction->GetElectronOrigin(track, ion))
+			return false;
+	} else if (!GetIonQuality(*aStep, ion)) {
 		return false;
+	}
 
-	if (z > 10)
-		z = 10;
-
-	G4double energyMeVPerU = aStep->GetPreStepPoint()->GetKineticEnergy() / MeV;
-	if (fEnergyIsPerNucleon)
-		energyMeVPerU /= a;
+	const G4int z = std::min(ion.z, 10);
+	const G4double lookupEnergy = fEnergyIsPerNucleon
+		? ion.kineticEnergyMeV / ion.a : ion.kineticEnergyMeV;
 
 	G4double tableValue = 0.;
-	if (!LookupTableValue(z, energyMeVPerU, tableValue))
+	if (!LookupTableValue(z, lookupEnergy, tableValue))
 		return false;
 
 	ResolveSolid(aStep);
